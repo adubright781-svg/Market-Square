@@ -153,12 +153,18 @@ app.jinja_env.filters["cedis"] = lambda v: "GH\u20b5{:,.2f}".format(float(v))
 def check_csrf():
     if request.method == "POST" and not secrets.compare_digest(
             request.form.get("csrf", "").encode(), session.get("csrf", "-").encode()):
-        abort(400)
+        # A stale or repeated form (double tap, Back, refresh). Nothing is run; send them to a fresh page.
+        if current_user():
+            return redirect(url_for("home"))
+        flash("That page had expired. Please try again.")
+        return redirect(url_for("signup" if request.path == "/signup" else "login"))
 
 @app.after_request
 def headers(r):
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["X-Frame-Options"] = "DENY"
+    if request.endpoint not in ("static", "photo"):
+        r.headers["Cache-Control"] = "no-store"
     r.headers["Content-Security-Policy"] = "default-src 'self'"
     return r
 
@@ -192,6 +198,8 @@ def signup():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    if request.method == "GET" and current_user():
+        return redirect(url_for("home"))
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()[:100]
         if not allowed("login:%s:%s" % (request.remote_addr, email), 8, 900):
