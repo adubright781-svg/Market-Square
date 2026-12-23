@@ -1,0 +1,6 @@
+{% macro card(i, me) %}<div class="item">
+{% if i.user_id != me.id %}<form class="plus" method="post" action="/save/{{ i.id }}/cart"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}"><button aria-label="Add {{ i.title }} to cart">+</button></form>{% endif %}
+<a href="/item/{{ i.id }}">{% if i.photo_type %}<img src="/photo/{{ i.id }}" alt="">{% else %}<div class="ph">{{ i.title[:1] }}</div>{% endif %}
+<strong>{{ i.title }}</strong><div class="price">{{ i.price|cedis }}</div></a>
+{% if i.town %}<small>📍 {{ i.town }}</small>{% endif %}
+</div>{% endmacro %}

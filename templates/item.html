@@ -12,6 +12,8 @@
 <span>Accepts: {{ pays|join(', ') }}</span>
 {% if i.user_id != me.id %}<a class="btn" href="https://wa.me/{{ i.phone[1:] }}" rel="noopener">WhatsApp seller</a>{% endif %}
 </div>
+{% if i.user_id != me.id %}<div class="row">{% for kind, label in [('cart','🛒 Add to cart'),('wish','🤍 Add to wishlist')] %}<form class="plain" method="post" action="/save/{{ i.id }}/{{ kind }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="back" value="{{ request.path }}"><button>{{ label }}</button></form>{% endfor %}</div>{% endif %}
+{% if i.user_id == me.id or is_admin(me) %}<form class="plain" method="post" action="/remove/{{ i.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Remove this item</button></form>{% endif %}
 {% if i.user_id != me.id %}<h2>Place an order</h2>
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
 <label>Quantity<input name="quantity" type="number" min="1" max="99" value="1" required></label>

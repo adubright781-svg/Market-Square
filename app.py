@@ -64,6 +64,9 @@ def init_db():
         price NUMERIC NOT NULL, delivery_fee NUMERIC NOT NULL, quantity INTEGER NOT NULL, payment TEXT NOT NULL,
         method TEXT NOT NULL, address TEXT NOT NULL, buyer_id INTEGER NOT NULL REFERENCES users(id),
         seller_id INTEGER NOT NULL REFERENCES users(id), status TEXT NOT NULL)""", con=con)
+    sql("""CREATE TABLE IF NOT EXISTS saved(user_id INTEGER NOT NULL REFERENCES users(id),
+        listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+        PRIMARY KEY(user_id, listing_id, kind))""", con=con)
     con.commit(); con.close()
 
 @app.teardown_appcontext
@@ -223,7 +226,7 @@ def alerts():
     sql("UPDATE users SET notify_email=?, notify_sms=? WHERE id=?",
         (int("notify_email" in request.form), int("notify_sms" in request.form), session["uid"]))
     flash("Alerts saved.")
-    return redirect(url_for("home"))
+    return redirect(url_for("account"))
 
 def money(raw):
     try:
@@ -251,12 +254,19 @@ def home():
     items = sql("""SELECT l.id, l.title, l.price, l.description, l.user_id, l.photo_type, l.category,
         l.item_condition, l.region, l.town, l.delivery_fee, u.name AS seller FROM listings l
         JOIN users u ON u.id=l.user_id WHERE %s ORDER BY %s LIMIT 100""" % (" AND ".join(where), order), tuple(args))
-    return render_template("home.html", items=items, q=q)
+    filtering = any(a.get(k) for k in ("q", "category", "region", "max_price", "sort"))
+    newest = [] if filtering else items[:8]
+    return render_template("home.html", items=items, newest=newest, q=q, filtering=filtering)
 
 def image_type(data):
     if data.startswith(b"\xff\xd8\xff"): return "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n"): return "image/png"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP": return "image/webp"
+
+@app.get("/sell")
+@login_required
+def sell_page():
+    return render_template("sell.html")
 
 @app.post("/sell")
 @login_required
@@ -290,7 +300,48 @@ def sell():
             for admin in sql("SELECT * FROM users WHERE email=?", (ADMIN_EMAIL,)):
                 notify(admin, "New item posted", "New item posted: %s by %s." % (title, user["name"]))
         flash("Posted.")
-    return redirect(url_for("home"))
+        return redirect(url_for("home"))
+    return redirect(url_for("sell_page"))
+
+@app.get("/categories")
+@login_required
+def categories_page():
+    return render_template("categories.html")
+
+@app.get("/account")
+@login_required
+def account():
+    return render_template("account.html")
+
+def saved_items(kind):
+    return sql("""SELECT l.id, l.title, l.price, l.photo_type, l.category, l.item_condition, l.region, l.town,
+        l.user_id, u.name AS seller FROM saved v JOIN listings l ON l.id=v.listing_id JOIN users u ON u.id=l.user_id
+        WHERE v.user_id=? AND v.kind=? ORDER BY l.id DESC""", (session["uid"], kind))
+
+@app.get("/cart", defaults={"kind": "cart"})
+@app.get("/wishlist", defaults={"kind": "wish"})
+@login_required
+def saved_page(kind):
+    items = saved_items(kind)
+    total = sum(float(i["price"]) for i in items)
+    return render_template("saved.html", items=items, kind=kind, total=total)
+
+@app.post("/save/<int:item>/<kind>")
+@login_required
+def save(item, kind):
+    if kind not in ("cart", "wish") or not sql("SELECT 1 AS x FROM listings WHERE id=? AND user_id<>?",
+                                               (item, session["uid"])):
+        abort(404)
+    key = (session["uid"], item, kind)
+    if request.form.get("remove"):
+        sql("DELETE FROM saved WHERE user_id=? AND listing_id=? AND kind=?", key)
+        flash("Removed.")
+    else:
+        if not sql("SELECT 1 AS x FROM saved WHERE user_id=? AND listing_id=? AND kind=?", key):
+            sql("INSERT INTO saved(user_id,listing_id,kind) VALUES(?,?,?)", key)
+        flash("Added to your cart." if kind == "cart" else "Added to your wishlist.")
+    back = request.form.get("back", "")
+    return redirect(back if re.fullmatch(r"/(?![/\\])[\w/?=&%+.-]*", back) else url_for("home"))
 
 @app.get("/photo/<int:item>")
 @login_required
@@ -378,6 +429,7 @@ def remove(item):
     if not rows or (rows[0]["user_id"] != user["id"] and not is_admin(user)):
         abort(404)
     sql("DELETE FROM interests WHERE listing_id=?", (item,))
+    sql("DELETE FROM saved WHERE listing_id=?", (item,))
     sql("DELETE FROM listings WHERE id=?", (item,))
     flash("Item removed.")
     return redirect(url_for("home"))

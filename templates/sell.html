@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}<h2>Sell an item</h2>
+<form method="post" action="/sell" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<input name="title" placeholder="Item name" maxlength="60" required>
+<input name="price" type="number" min="0" step="0.01" placeholder="Price (GH₵)" required>
+<select name="category" required><option value="">Category</option>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
+<select name="condition">{% for c in conditions %}<option>{{ c }}</option>{% endfor %}</select>
+<select name="region" required><option value="">Region</option>{% for r in regions %}<option>{{ r }}</option>{% endfor %}</select>
+<input name="town" placeholder="Town or area, e.g. Madina" maxlength="60" required>
+<label class="check"><input type="checkbox" name="delivers"> I can deliver</label>
+<input name="delivery_fee" type="number" min="0" step="0.01" placeholder="Delivery fee (GH₵), if you deliver">
+<span>How can buyers pay you?</span>
+{% for p in payment_methods %}<label class="check"><input type="checkbox" name="payments" value="{{ p }}"> {{ p }}</label>{% endfor %}
+<textarea name="description" placeholder="Short description" maxlength="200" rows="3"></textarea>
+<label>Photo (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<button>Post item</button></form>
+{% endblock %}

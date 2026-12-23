@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}{% set me = current_user() %}
+<h2>My account</h2><div class="box"><strong>{{ me.name }}</strong><span>{{ me.email }}</span><span>{{ me.phone }}</span>
+<a class="btn" href="/orders">My orders</a><a class="btn" href="/sell">Sell an item</a></div>
+<h2>Alerts</h2><form method="post" action="/alerts"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label class="check"><input type="checkbox" name="notify_email" {{ 'checked' if me.notify_email }}> Email alerts</label>
+<label class="check"><input type="checkbox" name="notify_sms" {{ 'checked' if me.notify_sms }}> SMS alerts</label>
+<button>Save</button></form>
+<form class="plain" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Log out</button></form>{% endblock %}

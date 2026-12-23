@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block body %}<h2>Categories</h2><div class="cats">
+{% set icons = ['👗','📱','🛋️','🛒','💄','🚗','🧰','📦'] %}{% for c in categories %}{% set icon = icons[loop.index0] %}<a class="tile" href="/?category={{ c|urlencode }}"><span>{{ icon }}</span>{{ c }}</a>{% endfor %}
+</div>{% endblock %}

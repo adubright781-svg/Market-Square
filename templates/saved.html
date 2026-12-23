@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}<h2>{{ 'My cart' if kind == 'cart' else 'My wishlist' }}</h2>
+{% for i in items %}<div class="box"><a href="/item/{{ i.id }}"><strong>{{ i.title }}</strong></a><span class="price">{{ i.price|cedis }}</span><small>{{ i.seller }}{% if i.town %} · 📍 {{ i.town }}{% endif %}</small>
+<a class="btn" href="/item/{{ i.id }}">Order this item</a>
+<form class="plain" method="post" action="/save/{{ i.id }}/{{ kind }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="back" value="{{ request.path }}"><button class="quiet" name="remove" value="1">Remove</button></form></div>
+{% else %}<p>Nothing here yet.</p>{% endfor %}
+{% if items and kind == 'cart' %}<p class="price">Items total: {{ total|cedis }}</p><small>Order each item separately, because sellers and delivery fees differ.</small>{% endif %}{% endblock %}
