@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% from "_card.html" import card with context %}{% block body %}<p><a class="btn" href="/account">← Account</a></p><h2>{{ title }}</h2>
+<div id="grid">{% for i in items %}{{ card(i, current_user()) }}{% else %}<p>Nothing here yet.</p>{% endfor %}</div>{% endblock %}

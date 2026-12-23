@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block body %}<p><a class="btn" href="/account">← Account</a></p><h2>Inbox</h2>
+{% for m in messages %}<div class="box"><strong>{{ '● ' if not m.seen }}{{ m.subject }}</strong><span>{{ m.body }}</span><small>{{ m.day }}</small></div>{% else %}<p>No messages yet.</p>{% endfor %}{% endblock %}

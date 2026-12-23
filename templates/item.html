@@ -6,6 +6,8 @@
 <span>{{ i.category }} · {{ i.item_condition }}</span>
 {% if i.description %}<p>{{ i.description }}</p>{% endif %}
 <span>Seller: {{ i.seller }} · {{ i.phone }}</span>
+<span>{% if rating.n %}★ {{ '%.1f'|format(rating.stars|float) }} from {{ rating.n }} review(s){% else %}No reviews yet{% endif %}</span>
+{% if i.user_id != me.id %}<form class="plain" method="post" action="/follow/{{ i.user_id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="back" value="{{ request.path }}">{% if following %}<button class="quiet" name="remove" value="1">Unfollow seller</button>{% else %}<button class="quiet">Follow seller</button>{% endif %}</form>{% endif %}
 {% if i.town %}<span>📍 {{ i.town }}, {{ i.region }}</span>
 <a class="btn" href="https://www.google.com/maps/search/?api=1&query={{ (i.town ~ ', ' ~ i.region ~ ', Ghana')|urlencode }}" rel="noopener">Open area in Maps</a>{% endif %}
 <span>{% if i.delivery_fee is none %}Pickup only{% else %}Delivery: {{ i.delivery_fee|cedis }}{% endif %}</span>

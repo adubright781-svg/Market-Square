@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<p><a class="btn" href="/account">← Account</a></p><h2>Followed Sellers</h2>
+{% for u in sellers %}<div class="box"><strong>{{ u.name }}</strong><small>{{ u['items'] }} item(s)</small><a class="btn" href="/?q={{ u.name|urlencode }}">See items</a>
+<form class="plain" method="post" action="/follow/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet" name="remove" value="1">Unfollow</button></form></div>
+{% else %}<p>Follow a seller from any item page.</p>{% endfor %}{% endblock %}

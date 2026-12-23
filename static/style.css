@@ -53,3 +53,8 @@ main{max-width:760px}
 .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0b071c;border-top:1px solid var(--line);padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:4}
 .tabs a{flex:1;display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--mute);text-decoration:none}.tabs span{font-size:21px}.tabs a.on{color:var(--acc);font-weight:700}
 .item form.plus{display:block;position:absolute;top:16px;right:16px}
+.welcome{margin:12px 0 0}.email{color:var(--pink);margin:0 0 10px}.wide{display:block}h3{margin:18px 0 6px}
+.menu{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.menu a{display:flex;align-items:center;gap:14px;padding:15px 14px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
+.menu a:last-child{border:0}.menu b{margin-left:auto;font-size:22px}.ic{width:26px;text-align:center}
+.menu em{font-style:normal;background:var(--pink);color:#14062e;font-weight:700;border-radius:999px;padding:0 8px}

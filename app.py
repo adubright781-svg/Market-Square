@@ -67,6 +67,15 @@ def init_db():
     sql("""CREATE TABLE IF NOT EXISTS saved(user_id INTEGER NOT NULL REFERENCES users(id),
         listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE, kind TEXT NOT NULL,
         PRIMARY KEY(user_id, listing_id, kind))""", con=con)
+    sql(f"""CREATE TABLE IF NOT EXISTS messages(id {serial}, user_id INTEGER NOT NULL REFERENCES users(id),
+        subject TEXT NOT NULL, body TEXT NOT NULL, at BIGINT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)""", con=con)
+    sql("""CREATE TABLE IF NOT EXISTS reviews(order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+        buyer_id INTEGER NOT NULL REFERENCES users(id), seller_id INTEGER NOT NULL REFERENCES users(id),
+        stars INTEGER NOT NULL, comment TEXT NOT NULL)""", con=con)
+    sql("""CREATE TABLE IF NOT EXISTS follows(user_id INTEGER NOT NULL REFERENCES users(id),
+        seller_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(user_id, seller_id))""", con=con)
+    sql("""CREATE TABLE IF NOT EXISTS viewed(user_id INTEGER NOT NULL REFERENCES users(id),
+        listing_id INTEGER NOT NULL, at BIGINT NOT NULL, PRIMARY KEY(user_id, listing_id))""", con=con)
     con.commit(); con.close()
 
 @app.teardown_appcontext
@@ -115,6 +124,7 @@ def send_sms(phone, text):
             {"sender": sender, "message": text[:300], "recipients": [phone]})
 
 def notify(user, subject, text):
+    sql("INSERT INTO messages(user_id,subject,body,at) VALUES(?,?,?,?)", (user["id"], subject, text, int(time.time())))
     if user["notify_email"]:
         send_email(user["email"], subject, text + "\n\nTo stop these messages, change Alerts in your account.")
     if user["notify_sms"]:
@@ -226,7 +236,7 @@ def alerts():
     sql("UPDATE users SET notify_email=?, notify_sms=? WHERE id=?",
         (int("notify_email" in request.form), int("notify_sms" in request.form), session["uid"]))
     flash("Alerts saved.")
-    return redirect(url_for("account"))
+    return redirect(url_for("settings"))
 
 def money(raw):
     try:
@@ -311,7 +321,93 @@ def categories_page():
 @app.get("/account")
 @login_required
 def account():
-    return render_template("account.html")
+    unread = sql("SELECT COUNT(*) AS n FROM messages WHERE user_id=? AND seen=0", (session["uid"],))[0]["n"]
+    owner = sql("SELECT id, phone FROM users WHERE email=?", (ADMIN_EMAIL,)) if ADMIN_EMAIL else []
+    support = owner[0]["phone"] if owner and owner[0]["id"] != session["uid"] else None
+    return render_template("account.html", unread=unread, support=support)
+
+@app.get("/help")
+@login_required
+def help_page():
+    return render_template("help.html")
+
+@app.get("/settings")
+@login_required
+def settings():
+    return render_template("settings.html")
+
+@app.get("/inbox")
+@login_required
+def inbox():
+    rows = sql("SELECT subject, body, at, seen FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 100",
+               (session["uid"],))
+    sql("UPDATE messages SET seen=1 WHERE user_id=?", (session["uid"],))
+    return render_template("inbox.html", messages=[dict(r, day=time.strftime("%d %b, %H:%M", time.gmtime(r["at"])))
+                                                  for r in rows])
+
+@app.get("/reviews")
+@login_required
+def reviews():
+    me = session["uid"]
+    waiting = sql("""SELECT o.id, o.title, u.name AS seller FROM orders o JOIN users u ON u.id=o.seller_id
+        WHERE o.buyer_id=? AND o.status=? AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id=o.id)
+        ORDER BY o.id DESC""", (me, STEPS[-1]))
+    query = """SELECT r.stars, r.comment, o.title, b.name AS buyer, s.name AS seller FROM reviews r
+        JOIN orders o ON o.id=r.order_id JOIN users b ON b.id=r.buyer_id JOIN users s ON s.id=r.seller_id
+        WHERE r.%s=? ORDER BY r.order_id DESC LIMIT 50"""
+    return render_template("reviews.html", waiting=waiting, received=sql(query % "seller_id", (me,)),
+                           given=sql(query % "buyer_id", (me,)))
+
+@app.post("/reviews/<int:order>")
+@login_required
+def add_review(order):
+    rows = sql("SELECT * FROM orders WHERE id=? AND buyer_id=? AND status=?", (order, session["uid"], STEPS[-1]))
+    if not rows:
+        abort(404)
+    stars = request.form.get("stars", "")
+    if stars not in ("1", "2", "3", "4", "5"):
+        flash("Choose 1 to 5 stars.")
+    elif not sql("SELECT 1 AS x FROM reviews WHERE order_id=?", (order,)):
+        sql("INSERT INTO reviews(order_id,buyer_id,seller_id,stars,comment) VALUES(?,?,?,?,?)",
+            (order, session["uid"], rows[0]["seller_id"], int(stars), request.form.get("comment", "").strip()[:200]))
+        flash("Thank you for your review.")
+    return redirect(url_for("reviews"))
+
+@app.post("/follow/<int:seller>")
+@login_required
+def follow(seller):
+    if seller == session["uid"] or not sql("SELECT 1 AS x FROM users WHERE id=?", (seller,)):
+        abort(404)
+    key = (session["uid"], seller)
+    if request.form.get("remove"):
+        sql("DELETE FROM follows WHERE user_id=? AND seller_id=?", key)
+    elif not sql("SELECT 1 AS x FROM follows WHERE user_id=? AND seller_id=?", key):
+        sql("INSERT INTO follows(user_id,seller_id) VALUES(?,?)", key)
+        flash("Seller followed.")
+    back = request.form.get("back", "")
+    return redirect(back if re.fullmatch(r"/item/\d+", back) else url_for("followed"))
+
+@app.get("/followed")
+@login_required
+def followed():
+    sellers = sql("""SELECT u.id, u.name, (SELECT COUNT(*) FROM listings l WHERE l.user_id=u.id) AS items
+        FROM follows f JOIN users u ON u.id=f.seller_id WHERE f.user_id=? ORDER BY u.name""", (session["uid"],))
+    return render_template("followed.html", sellers=sellers)
+
+CARD_FIELDS = """l.id, l.title, l.price, l.photo_type, l.town, l.user_id"""
+
+@app.get("/recent")
+@login_required
+def recent():
+    items = sql("SELECT " + CARD_FIELDS + """ FROM viewed v JOIN listings l ON l.id=v.listing_id
+        WHERE v.user_id=? ORDER BY v.at DESC LIMIT 30""", (session["uid"],))
+    return render_template("items.html", title="Recently viewed", items=items)
+
+@app.get("/my-items")
+@login_required
+def my_items():
+    items = sql("SELECT " + CARD_FIELDS + " FROM listings l WHERE l.user_id=? ORDER BY l.id DESC", (session["uid"],))
+    return render_template("items.html", title="My items", items=items)
 
 def saved_items(kind):
     return sql("""SELECT l.id, l.title, l.price, l.photo_type, l.category, l.item_condition, l.region, l.town,
@@ -362,6 +458,9 @@ def item_page(item):
         abort(404)
     listing = rows[0]
     pays = listing["payments"].split(",")
+    if request.method == "GET" and listing["user_id"] != buyer["id"]:
+        sql("DELETE FROM viewed WHERE user_id=? AND listing_id=?", (buyer["id"], item))
+        sql("INSERT INTO viewed(user_id,listing_id,at) VALUES(?,?,?)", (buyer["id"], item, int(time.time() * 1000)))
     if request.method == "POST":
         f = request.form
         method, payment = f.get("method"), f.get("payment")
@@ -391,7 +490,9 @@ def item_page(item):
                    % (buyer["name"], quantity, listing["title"], total, buyer["phone"]))
             flash("Order placed. The seller can see your name and number.")
             return redirect(url_for("orders"))
-    return render_template("item.html", i=listing, pays=pays)
+    rating = sql("SELECT COUNT(*) AS n, AVG(stars) AS stars FROM reviews WHERE seller_id=?", (listing["user_id"],))[0]
+    following = sql("SELECT 1 AS x FROM follows WHERE user_id=? AND seller_id=?", (buyer["id"], listing["user_id"]))
+    return render_template("item.html", i=listing, pays=pays, rating=rating, following=following)
 
 @app.get("/orders")
 @login_required
