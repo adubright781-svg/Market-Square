@@ -4,7 +4,7 @@
 <h2 class="welcome">Welcome {{ me.name }}!</h2><p class="email">{{ me.email }}</p>
 {% if support %}<a class="btn wide" href="https://wa.me/{{ support[1:] }}" rel="noopener">💬 WhatsApp us</a>{% endif %}
 {% macro row(href, icon, label, badge=0) %}<a href="{{ href }}"><span class="ic">{{ icon }}</span>{{ label }}{% if badge %}<em>{{ badge }}</em>{% endif %}<b>›</b></a>{% endmacro %}
-<h3>Need assistance?</h3><div class="menu">{{ row('/help', 'ℹ️', 'Help & Support') }}</div>
+<h3>Need assistance?</h3><div class="menu">{{ row('/help', 'ℹ️', 'Help & Support') }}{{ row('/bot', '🤖', 'Ask the shop helper') }}</div>
 <h3>My Market Square account</h3><div class="menu">
 {{ row('/orders', '📦', 'Orders') }}{{ row('/inbox', '✉️', 'Inbox', unread) }}{{ row('/reviews', '📝', 'Ratings & Reviews') }}
 {{ row('/wishlist', '🤍', 'Wishlist') }}{{ row('/followed', '🏪', 'Followed Sellers') }}{{ row('/recent', '👁️', 'Recently Viewed') }}</div>

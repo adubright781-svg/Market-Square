@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<h2>🤖 Shop helper</h2>
+<p>{{ 'AI answers can be wrong. Your question is sent to an AI service, so leave out private details.' if ai else 'Ask how to order, sell or pay, or type an item name.' }}</p>
+{% if answer %}<div class="box"><small>You asked: {{ question }}</small><p class="reply">{{ answer }}</p>
+{% for i in items %}<a class="btn" href="/item/{{ i.id }}">{{ i.title }} · {{ i.price|cedis }}</a>{% endfor %}</div>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<input name="question" placeholder="Type your question" aria-label="Your question" maxlength="300" required><button>Ask</button></form>
+<div class="row">{% for q in ['How do I order?','How do I sell?','How do I pay?','How do I stay safe?'] %}<form class="plain" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet" name="question" value="{{ q }}">{{ q }}</button></form>{% endfor %}</div>{% endblock %}

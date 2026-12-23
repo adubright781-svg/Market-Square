@@ -13,3 +13,4 @@ A small marketplace for Ghana: accounts, listings with photos, categories, locat
 
 ## Not built yet
 Password reset, email/phone verification, payments.
+- ANTHROPIC_API_KEY (optional, paid): makes the shop helper use real AI. AI_DAILY_LIMIT caps requests (default 100).

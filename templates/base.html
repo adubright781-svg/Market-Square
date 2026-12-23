@@ -5,5 +5,6 @@
 <main>{% block top %}<h1>Market Square</h1>{% endblock %}
 {% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
 {% block body %}{% endblock %}</main>
+{% if current_user() and request.path != '/bot' %}<a class="bot" href="/bot" aria-label="Ask the shop helper">🤖</a>{% endif %}
 {% if current_user() %}<nav class="tabs">{% for href, icon, label in [('/','🏠','Home'),('/categories','🗂️','Categories'),('/cart','🛒','Cart'),('/wishlist','🤍','Wishlist'),('/account','👤','Account')] %}<a href="{{ href }}" {% if request.path == href %}class="on" aria-current="page"{% endif %}><span>{{ icon }}</span>{{ label }}</a>{% endfor %}</nav>{% endif %}
 <script src="/static/bg.js"></script><script src="/static/shrink.js"></script><script src="/static/total.js"></script><script src="/static/once.js"></script></body></html>
