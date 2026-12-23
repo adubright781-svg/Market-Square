@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Square</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<canvas id="bg" aria-hidden="true"></canvas>
+{% block splash %}{% endblock %}
+<main><h1>Market Square</h1>
+{% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
+{% block body %}{% endblock %}</main><script src="/static/bg.js"></script></body></html>

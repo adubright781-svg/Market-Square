@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block body %}{% set me = current_user() %}
+<header><span>{{ me.name }}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Log out</button></form></header>
+<details><summary>+ Sell an item</summary>
+<form method="post" action="/sell" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<input name="title" placeholder="Item name" maxlength="60" required>
+<input name="price" type="number" min="0" step="0.01" placeholder="Price (GH₵)" required>
+<textarea name="description" placeholder="Short description" maxlength="200" rows="3"></textarea>
+<label>Photo (optional, under 2 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<button>Post item</button></form></details>
+<details><summary>Alerts</summary>
+<form method="post" action="/alerts"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label class="check"><input type="checkbox" name="notify_email" {{ 'checked' if me.notify_email }}> Email alerts</label>
+<label class="check"><input type="checkbox" name="notify_sms" {{ 'checked' if me.notify_sms }}> SMS alerts</label>
+<button>Save</button></form></details>
+<form method="get" action="/"><input name="q" type="search" placeholder="Search items or sellers" value="{{ q }}"><button>Search</button></form>
+<div id="grid">{% for i in items %}<div class="item">
+{% if i.photo_type %}<img src="/photo/{{ i.id }}" alt="{{ i.title }}">{% else %}<div class="ph">{{ i.title[:1] }}</div>{% endif %}
+<strong>{{ i.title }}</strong><div class="price">GH₵{{ '{:,.2f}'.format(i.price|float) }}</div><small>{{ i.seller }} · {{ i.phone }}</small>
+{% if i.description %}<small>{{ i.description }}</small>{% endif %}
+{% if i.user_id != me.id %}<form method="post" action="/interest/{{ i.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button>I'm interested</button></form>
+<a class="btn" href="https://wa.me/{{ i.phone[1:] }}" rel="noopener">WhatsApp</a>{% endif %}
+{% if i.user_id == me.id or is_admin(me) %}<form method="post" action="/remove/{{ i.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Remove</button></form>{% endif %}
+</div>{% else %}<p>No items yet.</p>{% endfor %}</div>{% endblock %}

@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: market-square
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --preload
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: market-square-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - { key: ADMIN_EMAIL, sync: false }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: MAIL_FROM, sync: false }
+      - { key: ARKESEL_API_KEY, sync: false }
+      - { key: SMS_SENDER, sync: false }
+      - { key: SMS_DAILY_LIMIT, value: "50" }
+databases:
+  - name: market-square-db
+    plan: free

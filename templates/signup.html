@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}<h2>Create account</h2>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<input name="name" placeholder="Your name or shop name" maxlength="40" autocomplete="name" required value="{{ request.form.get('name','') }}">
+<input name="email" type="email" placeholder="Email" autocomplete="email" required value="{{ request.form.get('email','') }}">
+<input name="phone" type="tel" placeholder="Phone, e.g. 024 000 0000" autocomplete="tel" required value="{{ request.form.get('phone','') }}">
+<input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" autocomplete="new-password" required>
+<label class="check"><input type="checkbox" name="notify_email"> Send me email alerts</label>
+<label class="check"><input type="checkbox" name="notify_sms"> Send me SMS alerts</label>
+<small>Signed-in members can see your name, and your number on items you post.</small>
+<button>Create account</button></form>
+<p>Have an account? <a href="/login" class="btn">Log in</a></p>{% endblock %}
