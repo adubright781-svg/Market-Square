@@ -30,3 +30,6 @@ header a{color:var(--acc)}header form{all:unset}
 label.check{display:flex;gap:8px;align-items:flex-start}label.check input{width:auto;margin-top:4px}
 .flash{padding:10px 14px;border:1px solid var(--acc);border-radius:10px;background:var(--card)}
 .item form{display:contents}
+select{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:#0d0923;color:var(--ink)}
+.big{width:100%;border-radius:10px}.steps{list-style:none;padding:0}.steps li{color:var(--mute)}.steps li.done{color:var(--ink)}
+form.plain{all:unset;display:grid}header a{font-weight:600}

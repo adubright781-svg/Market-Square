@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block body %}{% set me = current_user() %}
+<p><a class="btn" href="/">← Back</a></p>
+<div class="box">
+{% if i.photo_type %}<img class="big" src="/photo/{{ i.id }}" alt="{{ i.title }}">{% endif %}
+<h2>{{ i.title }}</h2><div class="price">{{ i.price|cedis }}</div>
+<span>{{ i.category }} · {{ i.item_condition }}</span>
+{% if i.description %}<p>{{ i.description }}</p>{% endif %}
+<span>Seller: {{ i.seller }} · {{ i.phone }}</span>
+{% if i.town %}<span>📍 {{ i.town }}, {{ i.region }}</span>
+<a class="btn" href="https://www.google.com/maps/search/?api=1&query={{ (i.town ~ ', ' ~ i.region ~ ', Ghana')|urlencode }}" rel="noopener">Open area in Maps</a>{% endif %}
+<span>{% if i.delivery_fee is none %}Pickup only{% else %}Delivery: {{ i.delivery_fee|cedis }}{% endif %}</span>
+<span>Accepts: {{ pays|join(', ') }}</span>
+{% if i.user_id != me.id %}<a class="btn" href="https://wa.me/{{ i.phone[1:] }}" rel="noopener">WhatsApp seller</a>{% endif %}
+</div>
+{% if i.user_id != me.id %}<h2>Place an order</h2>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label>Quantity<input name="quantity" type="number" min="1" max="99" value="1" required></label>
+<label>Delivery or pickup<select name="method"><option>Pickup</option>{% if i.delivery_fee is not none %}<option>Delivery</option>{% endif %}</select></label>
+<label>Delivery location (if delivery)<input name="address" maxlength="200" placeholder="Area, landmark or GhanaPost GPS"></label>
+<label>Payment method<select name="payment">{% for p in pays %}<option>{{ p }}</option>{% endfor %}</select></label>
+<p id="total" data-price="{{ i.price }}" data-fee="{{ i.delivery_fee or 0 }}">Total is the price × quantity, plus delivery if chosen.</p>
+<small>You pay the seller directly. This site does not take money. Check the item before paying.</small>
+<button>Place order</button></form>{% endif %}{% endblock %}

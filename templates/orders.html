@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}{% set me = current_user() %}
+<p><a class="btn" href="/">← Back</a></p><h2>My orders</h2>
+{% for o in orders %}{% set selling = o.seller_id == me.id %}<div class="box">
+<strong>{{ o.title }} × {{ o.quantity }}</strong>
+<span>{{ 'Sale to ' ~ o.buyer ~ ' · ' ~ o.buyer_phone if selling else 'Bought from ' ~ o.seller ~ ' · ' ~ o.seller_phone }}</span>
+<span>Items {{ (o.price|float * o.quantity)|cedis }} + delivery {{ o.delivery_fee|cedis }}</span>
+<span class="price">Total {{ (o.price|float * o.quantity + o.delivery_fee|float)|cedis }}</span>
+<span>{{ o.method }} · {{ o.payment }}{% if o.address %} · {{ o.address }}{% endif %}</span>
+{% if o.status == 'Cancelled' %}<strong>Cancelled</strong>{% else %}<ol class="steps">{% set at = steps.index(o.status) %}{% for step in steps %}<li class="{{ 'done' if loop.index0 <= at }}">{{ '✅' if loop.index0 <= at else '⬜' }} {{ step }}</li>{% endfor %}</ol>
+{% if selling and o.status != steps[-1] %}{% set next = steps[steps.index(o.status) + 1] %}<form class="plain" method="post" action="/orders/{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button name="status" value="{{ next }}">Mark as {{ next }}</button></form>{% endif %}
+{% if o.status == steps[0] %}<form class="plain" method="post" action="/orders/{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet" name="status" value="Cancelled">Cancel order</button></form>{% endif %}{% endif %}
+</div>{% else %}<p>No orders yet.</p>{% endfor %}{% endblock %}

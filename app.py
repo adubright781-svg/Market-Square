@@ -15,6 +15,13 @@ app.config.update(SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(3
                   MAX_CONTENT_LENGTH=2 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=PRODUCTION)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+CATEGORIES = ["Fashion", "Phones & Electronics", "Home & Furniture", "Food & Groceries", "Beauty & Health",
+              "Vehicles", "Services", "Other"]
+REGIONS = ["Ahafo", "Ashanti", "Bono", "Bono East", "Central", "Eastern", "Greater Accra", "North East",
+           "Northern", "Oti", "Savannah", "Upper East", "Upper West", "Volta", "Western", "Western North"]
+CONDITIONS = ["New", "Used"]
+PAYMENTS = ["Mobile money", "Cash on delivery", "Cash on pickup", "Bank transfer"]
+STEPS = ["Placed", "Confirmed", "On the way", "Completed"]
 log = logging.getLogger("market")
 
 # ---------- database ----------
@@ -44,6 +51,19 @@ def init_db():
         user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(listing_id, user_id))""", con=con)
     # Counters for rate limits, kept in the database so restarts do not reset them.
     sql("CREATE TABLE IF NOT EXISTS hits(bucket TEXT NOT NULL, at BIGINT NOT NULL)", con=con)
+    # Columns added after the first release; existing rows keep these defaults.
+    for column in ("category TEXT NOT NULL DEFAULT 'Other'", "item_condition TEXT NOT NULL DEFAULT 'Used'",
+                   "region TEXT NOT NULL DEFAULT ''", "town TEXT NOT NULL DEFAULT ''",
+                   "delivery_fee NUMERIC", "payments TEXT NOT NULL DEFAULT 'Mobile money'"):
+        if DB_URL:
+            sql("ALTER TABLE listings ADD COLUMN IF NOT EXISTS " + column, con=con)
+        elif column.split()[0] not in [r["name"] for r in sql("PRAGMA table_info(listings)", con=con)]:
+            sql("ALTER TABLE listings ADD COLUMN " + column, con=con)
+    # An order keeps its own copy of the title and prices, so it survives the listing being removed.
+    sql(f"""CREATE TABLE IF NOT EXISTS orders(id {serial}, listing_id INTEGER NOT NULL, title TEXT NOT NULL,
+        price NUMERIC NOT NULL, delivery_fee NUMERIC NOT NULL, quantity INTEGER NOT NULL, payment TEXT NOT NULL,
+        method TEXT NOT NULL, address TEXT NOT NULL, buyer_id INTEGER NOT NULL REFERENCES users(id),
+        seller_id INTEGER NOT NULL REFERENCES users(id), status TEXT NOT NULL)""", con=con)
     con.commit(); con.close()
 
 @app.teardown_appcontext
@@ -125,7 +145,9 @@ def csrf():
     session.setdefault("csrf", secrets.token_hex(16))
     return session["csrf"]
 
-app.jinja_env.globals.update(csrf=csrf, current_user=current_user, is_admin=is_admin)
+app.jinja_env.globals.update(csrf=csrf, current_user=current_user, is_admin=is_admin, categories=CATEGORIES,
+                             regions=REGIONS, conditions=CONDITIONS, payment_methods=PAYMENTS, steps=STEPS)
+app.jinja_env.filters["cedis"] = lambda v: "GH\u20b5{:,.2f}".format(float(v))
 
 @app.before_request
 def check_csrf():
@@ -195,14 +217,32 @@ def alerts():
     flash("Alerts saved.")
     return redirect(url_for("home"))
 
+def money(raw):
+    try:
+        value = round(float(raw), 2)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 <= value <= 10_000_000 else None
+
 @app.get("/")
 @login_required
 def home():
-    q = request.args.get("q", "").strip()[:60]
+    a = request.args
+    q = a.get("q", "").strip()[:60]
     like = "%" + q.lower().replace("\\", "").replace("%", "").replace("_", "") + "%"
-    items = sql("""SELECT l.id, l.title, l.price, l.description, l.user_id, l.photo_type, u.name AS seller, u.phone
-        FROM listings l JOIN users u ON u.id=l.user_id
-        WHERE LOWER(l.title) LIKE ? OR LOWER(u.name) LIKE ? ORDER BY l.id DESC LIMIT 100""", (like, like))
+    where, args = ["(LOWER(l.title) LIKE ? OR LOWER(u.name) LIKE ? OR LOWER(l.town) LIKE ?)"], [like, like, like]
+    for field, choices in (("category", CATEGORIES), ("region", REGIONS)):
+        if a.get(field) in choices:
+            where.append("l.%s=?" % field)
+            args.append(a[field])
+    top = money(a.get("max_price"))
+    if top is not None:
+        where.append("l.price<=?")
+        args.append(top)
+    order = {"low": "l.price ASC", "high": "l.price DESC"}.get(a.get("sort"), "l.id DESC")
+    items = sql("""SELECT l.id, l.title, l.price, l.description, l.user_id, l.photo_type, l.category,
+        l.item_condition, l.region, l.town, l.delivery_fee, u.name AS seller FROM listings l
+        JOIN users u ON u.id=l.user_id WHERE %s ORDER BY %s LIMIT 100""" % (" AND ".join(where), order), tuple(args))
     return render_template("home.html", items=items, q=q)
 
 def image_type(data):
@@ -215,22 +255,29 @@ def image_type(data):
 def sell():
     f, user = request.form, current_user()
     title, desc = f.get("title", "").strip()[:60], f.get("description", "").strip()[:200]
-    try:
-        price = round(float(f.get("price", "")), 2)
-    except ValueError:
-        price = -1
+    price = money(f.get("price"))
+    category, condition, region = f.get("category"), f.get("condition"), f.get("region")
+    town = f.get("town", "").strip()[:60]
+    payments = [p for p in PAYMENTS if p in f.getlist("payments")]
+    delivers = "delivers" in f
+    fee = money(f.get("delivery_fee") or 0) if delivers else None
     upload = request.files.get("photo")
     data = upload.read() if upload and upload.filename else None
     kind = image_type(data) if data else None
-    if not title or not 0 <= price <= 10_000_000:
-        flash("Enter an item name and a valid price.")
+    if not title or price is None or (delivers and fee is None):
+        flash("Enter an item name and valid amounts.")
+    elif category not in CATEGORIES or condition not in CONDITIONS or region not in REGIONS or not town:
+        flash("Choose the category, condition, region and town.")
+    elif not payments:
+        flash("Choose at least one way to be paid.")
     elif data and not kind:
         flash("Use a JPG, PNG or WebP photo.")
     elif not allowed("sell:%s" % user["id"], 10, 3600):
         flash("You have posted a lot. Try again later.")
     else:
-        sql("INSERT INTO listings(user_id,title,price,description,photo,photo_type) VALUES(?,?,?,?,?,?)",
-            (user["id"], title, price, desc, data, kind))
+        sql("""INSERT INTO listings(user_id,title,price,description,photo,photo_type,category,item_condition,
+            region,town,delivery_fee,payments) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (user["id"], title, price, desc, data, kind, category, condition, region, town, fee, ",".join(payments)))
         if ADMIN_EMAIL:
             for admin in sql("SELECT * FROM users WHERE email=?", (ADMIN_EMAIL,)):
                 notify(admin, "New item posted", "New item posted: %s by %s." % (title, user["name"]))
@@ -245,23 +292,75 @@ def photo(item):
         abort(404)
     return Response(bytes(rows[0]["photo"]), mimetype=rows[0]["photo_type"])
 
-@app.post("/interest/<int:item>")
+@app.route("/item/<int:item>", methods=["GET", "POST"])
 @login_required
-def interest(item):
+def item_page(item):
     buyer = current_user()
-    rows = sql("""SELECT l.title, u.* FROM listings l JOIN users u ON u.id=l.user_id WHERE l.id=?""", (item,))
-    if not rows or rows[0]["id"] == buyer["id"]:
+    rows = sql("""SELECT l.id, l.title, l.price, l.description, l.user_id, l.photo_type, l.category,
+        l.item_condition, l.region, l.town, l.delivery_fee, l.payments, u.name AS seller, u.phone
+        FROM listings l JOIN users u ON u.id=l.user_id WHERE l.id=?""", (item,))
+    if not rows:
         abort(404)
-    if sql("SELECT 1 AS x FROM interests WHERE listing_id=? AND user_id=?", (item, buyer["id"])):
-        flash("You already told this seller.")
-    elif not allowed("interest:%s" % buyer["id"], 10, 3600):
-        flash("Too many requests. Try again later.")
-    else:
-        sql("INSERT INTO interests(listing_id,user_id) VALUES(?,?)", (item, buyer["id"]))
-        notify(rows[0], "A buyer is interested", "%s is interested in your %s. Call or WhatsApp %s."
-               % (buyer["name"], rows[0]["title"], buyer["phone"]))
-        flash("The seller has been told. They can see your name and number.")
-    return redirect(url_for("home"))
+    listing = rows[0]
+    pays = listing["payments"].split(",")
+    if request.method == "POST":
+        f = request.form
+        method, payment = f.get("method"), f.get("payment")
+        address = f.get("address", "").strip()[:200]
+        quantity = f.get("quantity", "1")
+        quantity = int(quantity) if re.fullmatch(r"[1-9][0-9]?", quantity) else 0
+        delivery = method == "Delivery" and listing["delivery_fee"] is not None
+        if listing["user_id"] == buyer["id"]:
+            abort(404)
+        if not quantity or payment not in pays or not (delivery or method == "Pickup"):
+            flash("Check the quantity, delivery and payment choices.")
+        elif (payment == "Cash on delivery" and not delivery) or (payment == "Cash on pickup" and delivery):
+            flash("That cash option does not match delivery or pickup.")
+        elif delivery and not address:
+            flash("Enter where the item should be delivered.")
+        elif not allowed("order:%s" % buyer["id"], 10, 3600):
+            flash("Too many orders. Try again later.")
+        else:
+            fee = listing["delivery_fee"] if delivery else 0
+            sql("""INSERT INTO orders(listing_id,title,price,delivery_fee,quantity,payment,method,address,buyer_id,
+                seller_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (item, listing["title"], listing["price"], fee, quantity, payment, method,
+                 address if delivery else "", buyer["id"], listing["user_id"], STEPS[0]))
+            total = float(listing["price"]) * quantity + float(fee)
+            seller = sql("SELECT * FROM users WHERE id=?", (listing["user_id"],))[0]
+            notify(seller, "New order", "%s ordered %s x %s, total GHS %.2f. Call %s."
+                   % (buyer["name"], quantity, listing["title"], total, buyer["phone"]))
+            flash("Order placed. The seller can see your name and number.")
+            return redirect(url_for("orders"))
+    return render_template("item.html", i=listing, pays=pays)
+
+@app.get("/orders")
+@login_required
+def orders():
+    me = current_user()["id"]
+    rows = sql("""SELECT o.*, b.name AS buyer, b.phone AS buyer_phone, s.name AS seller, s.phone AS seller_phone
+        FROM orders o JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.seller_id
+        WHERE o.buyer_id=? OR o.seller_id=? ORDER BY o.id DESC LIMIT 100""", (me, me))
+    return render_template("orders.html", orders=rows)
+
+@app.post("/orders/<int:order>")
+@login_required
+def update_order(order):
+    me = current_user()["id"]
+    rows = sql("SELECT * FROM orders WHERE id=? AND (buyer_id=? OR seller_id=?)", (order, me, me))
+    if not rows:
+        abort(404)
+    o, status = rows[0], request.form.get("status")
+    selling = o["seller_id"] == me
+    forward = selling and o["status"] in STEPS[:-1] and status == STEPS[STEPS.index(o["status"]) + 1]
+    cancel = status == "Cancelled" and o["status"] == STEPS[0]
+    if not (forward or cancel):
+        flash("That order has already changed.")
+        return redirect(url_for("orders"))
+    sql("UPDATE orders SET status=? WHERE id=? AND status=?", (status, order, o["status"]))
+    other = sql("SELECT * FROM users WHERE id=?", (o["buyer_id"] if selling else o["seller_id"],))[0]
+    notify(other, "Order update", "Order for %s is now: %s." % (o["title"], status))
+    return redirect(url_for("orders"))
 
 @app.post("/remove/<int:item>")
 @login_required

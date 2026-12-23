@@ -1,5 +1,5 @@
 # Market Square
-A small marketplace for Ghana: accounts, listings with photos, search, and email/SMS alerts.
+A small marketplace for Ghana: accounts, listings with photos, categories, locations, filters, orders with tracking, and email/SMS alerts. Buyers pay sellers directly.
 
 ## Run locally
     pip install -r requirements.txt
