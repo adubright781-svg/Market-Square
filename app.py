@@ -1,5 +1,6 @@
 import os, re, secrets, sqlite3, time, json, logging, threading, urllib.request
 from functools import wraps
+from itsdangerous import URLSafeTimedSerializer, BadData
 from flask import Flask, g, request, session, redirect, url_for, render_template, flash, abort, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -176,6 +177,7 @@ def check_csrf():
 def headers(r):
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["X-Frame-Options"] = "DENY"
+    r.headers["Referrer-Policy"] = "same-origin"
     if request.endpoint not in ("static", "photo"):
         r.headers["Cache-Control"] = "no-store"
     r.headers["Content-Security-Policy"] = "default-src 'self'"
@@ -224,6 +226,58 @@ def login():
                 return redirect(url_for("home"))
             flash("Wrong email or password.")
     return render_template("login.html")
+
+# ---------- forgotten password ----------
+def reset_signer():
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="password-reset")
+
+def reset_user(token):
+    """The account a reset link belongs to, or None if it is bad, older than 30 minutes or already used."""
+    try:
+        uid, tail = reset_signer().loads(token, max_age=1800)
+    except (BadData, ValueError, TypeError):
+        return None
+    rows = sql("SELECT * FROM users WHERE id=?", (uid,))
+    return rows[0] if rows and rows[0]["password"][-16:] == tail else None
+
+@app.route("/forgot", methods=["GET", "POST"])
+def forgot():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()[:100]
+        if not (allowed("forgot-ip:%s" % request.remote_addr, 5, 3600) and allowed("forgot:" + email, 3, 3600)):
+            flash("Too many tries. Wait an hour.")
+        else:
+            rows = sql("SELECT * FROM users WHERE email=?", (email,))
+            if rows:
+                token = reset_signer().dumps([rows[0]["id"], rows[0]["password"][-16:]])
+                # The address comes from the host's settings, never from the request.
+                base = os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:5000")
+                send_email(email, "Reset your Market Square password",
+                           "Open this link within 30 minutes to choose a new password:\n\n%s/reset/%s\n\n"
+                           "If you did not ask for this, ignore this email." % (base, token))
+            flash("If that email has an account, we sent a reset link. Check your inbox and spam.")
+        return redirect(url_for("forgot"))
+    return render_template("forgot.html")
+
+@app.route("/reset/<token>", methods=["GET", "POST"])
+def reset(token):
+    user = reset_user(token)
+    if not user:
+        flash("That link has expired or was already used. Ask for a new one.")
+        return redirect(url_for("forgot"))
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        if len(password) < 8:
+            flash("Use at least 8 characters.")
+        elif password != request.form.get("again", ""):
+            flash("The two passwords do not match.")
+        else:
+            sql("UPDATE users SET password=? WHERE id=?", (generate_password_hash(password), user["id"]))
+            sql("DELETE FROM hits WHERE bucket LIKE ?", ("login:%:" + user["email"],))
+            session.clear()
+            flash("Password changed. Log in with the new one.")
+            return redirect(url_for("login"))
+    return render_template("reset.html", email=user["email"])
 
 @app.post("/logout")
 def logout():

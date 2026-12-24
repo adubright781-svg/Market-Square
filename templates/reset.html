@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<h2>New password</h2><p>For {{ email }}</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<input name="password" type="password" placeholder="New password (8+ characters)" minlength="8" autocomplete="new-password" required>
+<input name="again" type="password" placeholder="Type it again" minlength="8" autocomplete="new-password" required>
+<button>Save password</button></form>{% endblock %}
