@@ -6,6 +6,7 @@
 <span>Items {{ (o.price|float * o.quantity)|cedis }} + delivery {{ o.delivery_fee|cedis }}</span>
 <span class="price">Total {{ (o.price|float * o.quantity + o.delivery_fee|float)|cedis }}</span>
 <span>{{ o.method }} · {{ o.payment }}{% if o.address %} · {{ o.address }}{% endif %}</span>
+{% if o.id in paid_ids %}<strong>Paid (test only, no real money)</strong>{% elif can_pay and not selling and o.payment == 'Mobile money' and o.status != 'Cancelled' %}<form class="plain" method="post" action="/pay/{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button>Pay now (test)</button></form><small>Test mode: no real money moves.</small>{% endif %}
 {% if o.status == 'Cancelled' %}<strong>Cancelled</strong>{% else %}<ol class="steps">{% set at = steps.index(o.status) %}{% for step in steps %}<li class="{{ 'done' if loop.index0 <= at }}">{{ '✅' if loop.index0 <= at else '⬜' }} {{ step }}</li>{% endfor %}</ol>
 {% if selling and o.status != steps[-1] %}{% set next = steps[steps.index(o.status) + 1] %}<form class="plain" method="post" action="/orders/{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button name="status" value="{{ next }}">Mark as {{ next }}</button></form>{% endif %}
 {% if o.status == steps[0] %}<form class="plain" method="post" action="/orders/{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet" name="status" value="Cancelled">Cancel order</button></form>{% endif %}{% endif %}

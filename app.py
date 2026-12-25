@@ -80,6 +80,8 @@ def init_db():
         seller_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(user_id, seller_id))""", con=con)
     sql("""CREATE TABLE IF NOT EXISTS viewed(user_id INTEGER NOT NULL REFERENCES users(id),
         listing_id INTEGER NOT NULL, at BIGINT NOT NULL, PRIMARY KEY(user_id, listing_id))""", con=con)
+    sql("""CREATE TABLE IF NOT EXISTS payments(reference TEXT PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES orders(id), amount BIGINT NOT NULL, paid INTEGER NOT NULL DEFAULT 0)""", con=con)
     con.commit(); con.close()
 
 # Parents come before the tables that refer to them.
@@ -642,6 +644,72 @@ def item_page(item):
     following = sql("SELECT 1 AS x FROM follows WHERE user_id=? AND seller_id=?", (buyer["id"], listing["user_id"]))
     return render_template("item.html", i=listing, pays=pays, rating=rating, following=following)
 
+# ---------- online payment (Paystack, test mode only) ----------
+def paystack_key():
+    # Live keys are ignored on purpose, so no real money can move until live payment is switched on in code.
+    key = os.environ.get("PAYSTACK_SECRET_KEY", "").strip()
+    return key if key.startswith("sk_test_") else None
+
+def paystack(path, data=None):
+    req = urllib.request.Request("https://api.paystack.co" + path, json.dumps(data).encode() if data else None,
+                                 {"Authorization": "Bearer " + paystack_key(), "Content-Type": "application/json",
+                                  "User-Agent": "market-square"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            reply = json.load(r)
+        return reply["data"] if reply.get("status") else None
+    except Exception as e:
+        log.warning("paystack failed: %s", e)
+
+def pesewas(order):
+    return round((float(order["price"]) * order["quantity"] + float(order["delivery_fee"])) * 100)
+
+@app.post("/pay/<int:order>")
+@login_required
+def pay(order):
+    user = current_user()
+    rows = sql("SELECT * FROM orders WHERE id=? AND buyer_id=? AND payment=? AND status<>?",
+               (order, user["id"], "Mobile money", "Cancelled"))
+    if not rows or not paystack_key():
+        abort(404)
+    if sql("SELECT 1 AS x FROM payments WHERE order_id=? AND paid=1", (order,)):
+        flash("That order is already paid.")
+        return redirect(url_for("orders"))
+    if not allowed("pay:%s" % user["id"], 10, 3600):
+        flash("Too many tries. Try again later.")
+        return redirect(url_for("orders"))
+    reference = "ms%s-%s" % (order, secrets.token_hex(8))
+    amount = pesewas(rows[0])
+    base = os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:5000")
+    data = paystack("/transaction/initialize", {"email": user["email"], "amount": amount, "currency": "GHS",
+                                                "reference": reference, "callback_url": base + "/paid"})
+    if not data:
+        flash("Payment could not start. Try again.")
+        return redirect(url_for("orders"))
+    sql("INSERT INTO payments(reference,order_id,amount) VALUES(?,?,?)", (reference, order, amount))
+    return redirect(data["authorization_url"])
+
+@app.get("/paid")
+@login_required
+def paid():
+    rows = sql("""SELECT p.reference, p.amount, p.paid, o.title, o.seller_id FROM payments p
+        JOIN orders o ON o.id=p.order_id WHERE p.reference=? AND o.buyer_id=?""",
+               (request.args.get("reference", ""), session["uid"]))
+    if not rows or not paystack_key():
+        abort(404)
+    p = rows[0]
+    if not p["paid"]:
+        # Never trust the address bar: ask Paystack what really happened.
+        data = paystack("/transaction/verify/" + p["reference"])
+        if data and data.get("status") == "success" and data.get("amount") == p["amount"] and data.get("currency") == "GHS":
+            sql("UPDATE payments SET paid=1 WHERE reference=?", (p["reference"],))
+            seller = sql("SELECT * FROM users WHERE id=?", (p["seller_id"],))[0]
+            notify(seller, "Test payment", "TEST payment recorded for %s. No real money moved." % p["title"])
+            flash("Test payment successful. No real money moved.")
+        else:
+            flash("Payment not confirmed.")
+    return redirect(url_for("orders"))
+
 @app.get("/orders")
 @login_required
 def orders():
@@ -649,7 +717,9 @@ def orders():
     rows = sql("""SELECT o.*, b.name AS buyer, b.phone AS buyer_phone, s.name AS seller, s.phone AS seller_phone
         FROM orders o JOIN users b ON b.id=o.buyer_id JOIN users s ON s.id=o.seller_id
         WHERE o.buyer_id=? OR o.seller_id=? ORDER BY o.id DESC LIMIT 100""", (me, me))
-    return render_template("orders.html", orders=rows)
+    paid_ids = {r["order_id"] for r in sql("""SELECT p.order_id FROM payments p JOIN orders o ON o.id=p.order_id
+        WHERE p.paid=1 AND (o.buyer_id=? OR o.seller_id=?)""", (me, me))}
+    return render_template("orders.html", orders=rows, paid_ids=paid_ids, can_pay=bool(paystack_key()))
 
 @app.post("/orders/<int:order>")
 @login_required

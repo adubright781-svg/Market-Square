@@ -19,6 +19,8 @@ services:
       - { key: MAIL_FROM, sync: false }
       - { key: ARKESEL_API_KEY, sync: false }
       - { key: SMS_SENDER, sync: false }
+      - { key: NEON_DATABASE_URL, sync: false }
+      - { key: PAYSTACK_SECRET_KEY, sync: false }
       - { key: SMS_DAILY_LIMIT, value: "50" }
 databases:
   - name: market-square-db
