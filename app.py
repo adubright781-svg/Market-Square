@@ -5,7 +5,10 @@ from flask import Flask, g, request, session, redirect, url_for, render_template
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-DB_URL = os.environ.get("DATABASE_URL", "")
+# NEON_DATABASE_URL, when set, replaces the Render database; its data is copied across once.
+OLD_DB_URL = os.environ.get("DATABASE_URL", "")
+NEW_DB_URL = os.environ.get("NEON_DATABASE_URL", "").strip()
+DB_URL = NEW_DB_URL or OLD_DB_URL
 PRODUCTION = bool(os.environ.get("RENDER"))
 if PRODUCTION and not (DB_URL and os.environ.get("SECRET_KEY")):
     raise RuntimeError("DATABASE_URL and SECRET_KEY must be set")
@@ -78,6 +81,27 @@ def init_db():
     sql("""CREATE TABLE IF NOT EXISTS viewed(user_id INTEGER NOT NULL REFERENCES users(id),
         listing_id INTEGER NOT NULL, at BIGINT NOT NULL, PRIMARY KEY(user_id, listing_id))""", con=con)
     con.commit(); con.close()
+
+# Parents come before the tables that refer to them.
+COPY_TABLES = ["users", "listings", "interests", "orders", "saved", "messages", "reviews", "follows", "viewed"]
+
+def copy_database():
+    """Copy everything into an empty new database, all or nothing."""
+    with connect() as new:
+        if sql("SELECT 1 AS x FROM users LIMIT 1", con=new):
+            return
+        import psycopg
+        from psycopg.rows import dict_row
+        with psycopg.connect(OLD_DB_URL, row_factory=dict_row, connect_timeout=15) as old:
+            for table in COPY_TABLES:
+                rows = old.execute("SELECT * FROM " + table).fetchall()
+                for row in rows:
+                    new.execute("INSERT INTO %s(%s) VALUES(%s)" % (table, ",".join(row), ",".join(["%s"] * len(row))),
+                                list(row.values()))
+                log.warning("copied %s rows from %s", len(rows), table)
+        for table in ("users", "listings", "orders", "messages"):
+            new.execute("SELECT setval(pg_get_serial_sequence('%s','id'), COALESCE(MAX(id),0)+1, false) FROM %s"
+                        % (table, table))
 
 @app.teardown_appcontext
 def close_db(error):
@@ -660,5 +684,7 @@ def remove(item):
     return redirect(url_for("home"))
 
 init_db()
+if NEW_DB_URL and OLD_DB_URL and NEW_DB_URL != OLD_DB_URL:
+    copy_database()
 if __name__ == "__main__":
     app.run(port=int(os.environ.get("PORT", 5000)))
